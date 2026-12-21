@@ -19,6 +19,7 @@ logging.basicConfig(level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("reactbot")
 logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("telethon").setLevel(logging.WARNING)
 
 
 def env(name):
@@ -81,8 +82,8 @@ async def resolve_channel(link):
 
 
 async def add_one_bot(channel, username):
-    # Channel me bot sirf admin ke roop me add hota hai.
-    # Sabse kam risk wali power (invite_users) di gayi hai.
+    # Bots can only join a channel as admins.
+    # Lowest-risk permission (invite_users) is given.
     rights = ChatAdminRights(invite_users=True)
     for attempt in range(2):
         try:
@@ -109,9 +110,9 @@ async def setup_channel(link):
         (ok if done else bad).append(f"@{uname}" + ("" if done else f" ({err[:60]})"))
         await asyncio.sleep(ADD_GAP)
     chat_id = utils.get_peer_id(channel)
-    text = f"चैनल: {title}\nID: {chat_id}\n\nऐड हुए: {len(ok)}"
+    text = f"Channel: {title}\nID: {chat_id}\n\nBots added: {len(ok)}"
     if bad:
-        text += "\n\nफेल:\n" + "\n".join(bad)
+        text += "\n\nFailed:\n" + "\n".join(bad)
     return text
 
 
@@ -148,28 +149,30 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
     context.user_data["wait_link"] = True
     await update.message.reply_text(
-        "चैनल का @username या लिंक भेजें।\n"
-        "(पहले आपका userbot अकाउंट उस चैनल में एडमिन होना चाहिए, Add Admins पावर के साथ।)")
+        "Send the channel @username or link.\n"
+        "(Your userbot account must already be an admin in that channel "
+        "with the Add Admins permission.)")
 
 
 async def cmd_bots(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_owner(update):
         return
-    names = "\n".join(f"@{u}" for _, u in REACTION_BOTS) or "कोई नहीं"
-    await update.message.reply_text(f"रिएक्शन बॉट्स ({len(REACTION_BOTS)}):\n{names}")
+    names = "\n".join(f"@{u}" for _, u in REACTION_BOTS) or "None"
+    await update.message.reply_text(f"Reaction bots ({len(REACTION_BOTS)}):\n{names}")
 
 
 async def got_link(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not is_owner(update) or not context.user_data.get("wait_link"):
         return
     context.user_data["wait_link"] = False
-    await update.message.reply_text("बॉट्स ऐड हो रहे हैं, थोड़ा समय लगेगा...")
+    await update.message.reply_text("Adding bots, this may take a while...")
     try:
         text = await setup_channel(update.message.text)
-        await update.message.reply_text(text + "\n\nअब इस चैनल के नए पोस्ट पर रिएक्शन आएँगे।")
+        await update.message.reply_text(
+            text + "\n\nNew posts in this channel will now get reactions.")
     except Exception as e:
         log.exception("setup failed")
-        await update.message.reply_text(f"गड़बड़: {e}")
+        await update.message.reply_text(f"Error: {e}")
 
 
 async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -193,7 +196,7 @@ async def main():
 
     await user.connect()
     if not await user.is_user_authorized():
-        raise SystemExit("STRING_SESSION invalid या expire हो गया है।")
+        raise SystemExit("STRING_SESSION is invalid or has expired.")
 
     REACTION_BOTS = await load_reaction_bots()
     log.info("Valid reaction bots: %d", len(REACTION_BOTS))
